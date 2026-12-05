@@ -1,0 +1,258 @@
+name: Build (GitHub-hosted relay)
+
+# A Chromium for Android build needs more time and disk than one GitHub-hosted job has:
+# the job cap is six hours and the runner starts with roughly 14 GB free. This workflow
+# splits the build into a chain of stages, each one a separate ubuntu-latest job that
+# resumes from the build tree the previous stage uploaded as an artifact. When ninja
+# finishes, that stage stages the APK and the chain stops.
+#
+# Typical cost: ~20 minutes of preparation plus three to five stages of up to six hours.
+# For a build on hardware you control, use build.yml with the self-hosted runner instead.
+
+on:
+  workflow_dispatch:
+    inputs:
+      microg:
+        description: 'Build with microG sync support'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-relay-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  RELAY: '1'
+  NINJA_TIMEOUT: '12600s'
+  MICROG: ${{ inputs.microg }}
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Pin vanadium to its latest tag
+        run: |
+          cd vanadium
+          git fetch --tags
+          git checkout $(git tag | sort -V | tail -n1)
+
+      - name: Fetch, patch and configure
+        run: .github/scripts/relay.sh prepare
+
+      - name: Pack build tree
+        run: .github/scripts/relay.sh export
+
+      - name: Save build tree 1/4
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-01
+          path: /mnt/parts/tree-part-00
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 2/4
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-02
+          path: /mnt/parts/tree-part-01
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 3/4
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-03
+          path: /mnt/parts/tree-part-02
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 4/4
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-04
+          path: /mnt/parts/tree-part-03
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+  part-01:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: &stage
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Pin vanadium to its latest tag
+        run: |
+          cd vanadium
+          git fetch --tags
+          git checkout $(git tag | sort -V | tail -n1)
+
+      - name: Restore build tree
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tree-part-*
+          path: /mnt/parts
+          merge-multiple: true
+
+      - name: Build
+        id: build
+        run: .github/scripts/relay.sh build
+
+      - name: Pack build tree
+        if: steps.build.outputs.status == 'running'
+        run: .github/scripts/relay.sh export
+
+      - name: Save build tree 1/4
+        if: steps.build.outputs.status == 'running'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-01
+          path: /mnt/parts/tree-part-00
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 2/4
+        if: steps.build.outputs.status == 'running'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-02
+          path: /mnt/parts/tree-part-01
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 3/4
+        if: steps.build.outputs.status == 'running'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-03
+          path: /mnt/parts/tree-part-02
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Save build tree 4/4
+        if: steps.build.outputs.status == 'running'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tree-part-04
+          path: /mnt/parts/tree-part-03
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+      - name: Collect APK
+        if: steps.build.outputs.status == 'completed'
+        run: |
+          mkdir -p apk
+          cp /mnt/relay/chromium/src/out/release/*.apk apk/
+          sha256sum apk/*.apk
+
+      - name: Upload APK
+        if: steps.build.outputs.status == 'completed'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: apk/*.apk
+
+  part-02:
+    needs: part-01
+    if: needs.part-01.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-03:
+    needs: part-02
+    if: needs.part-02.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-04:
+    needs: part-03
+    if: needs.part-03.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-05:
+    needs: part-04
+    if: needs.part-04.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-06:
+    needs: part-05
+    if: needs.part-05.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-07:
+    needs: part-06
+    if: needs.part-06.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  part-08:
+    needs: part-07
+    if: needs.part-07.outputs.status == 'running'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps: *stage
+
+  publish:
+    needs: [part-01, part-02, part-03, part-04, part-05, part-06, part-07, part-08]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect APK
+        uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: relay-${{ github.run_number }}
+          name: relay build ${{ github.run_number }}
+          files: apk/*.apk
+          fail_on_unmatched_files: true
