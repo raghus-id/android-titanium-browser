@@ -8,6 +8,11 @@ on:
         required: true
         type: string
         default: 'self-hosted' # ubuntu-latest
+      microg:
+        description: 'Build with microG sync support'
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: '0 0 */16 * *'
 
@@ -48,6 +53,7 @@ jobs:
             DEBIAN_FRONTEND: noninteractive
             LOCAL_TEST_JKS: ${{ secrets.LOCAL_TEST_JKS }}
             STORE_TEST_JKS: ${{ secrets.STORE_TEST_JKS }}
+            MICROG: ${{ inputs.microg }}
         run: |
           ./build.sh
 

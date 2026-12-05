@@ -194,4 +194,57 @@ if (content::WebContents::HasLiveWebContentsForBrowserContext(profile)) { return
 sed -i 's/|| mSupportedProfileType == SupportedProfileType.REGULAR) {/|| mSupportedProfileType == SupportedProfileType.REGULAR || mSupportedProfileType == SupportedProfileType.MIXED) {/' chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 sed -i 's/|| mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD) {/|| mSupportedProfileType == SupportedProfileType.OFF_THE_RECORD || mSupportedProfileType == SupportedProfileType.MIXED) {/' chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 
+# google: sync through microG
+# Vanadium turns sign-in off and hides the account and sync entry points, so the microG
+# account delegate would never be reached. Only for MICROG builds.
+if [ "$MICROG" = "1" ] || [ "$MICROG" = "true" ]; then
+sed -i 's|RegisterBooleanPref(prefs::kSigninAllowedOnNextStartup, false)|RegisterBooleanPref(prefs::kSigninAllowedOnNextStartup, true)|' chrome/browser/signin/account_consistency_mode_manager.cc # signin
+sed -i 's|RegisterBooleanPref(prefs::kSigninAllowed, false)|RegisterBooleanPref(prefs::kSigninAllowed, true)|' components/signin/internal/identity_manager/primary_account_manager.cc # signin
+sed -i '/safelyRemovePreference(this, PREF_ACCOUNT_AND_GOOGLE_SERVICES_SECTION)/d;/safelyRemovePreference(this, PREF_GOOGLE_SERVICES)/d' chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java # account section
+sed -i '/safelyRemovePreference($/{N;/PREF_SYNC_AND_SERVICES_LINK/d}' titanium/chromium_src/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettingsExt.java # sync link
+# microG finds its provider through <queries>, and mints tokens for the package named in
+# the metadata below. Vanadium patches this manifest from 13 different patches, so the
+# insertions happen here instead of in a patch, and are a no-op when already applied.
+python3 - <<'PY'
+import pathlib, sys
+
+path = pathlib.Path("chrome/android/java/AndroidManifest.xml")
+text = path.read_text()
+if "app.revanced.android.gms" in text:
+    sys.exit(0)
+
+permission = '<uses-permission android:name="android.permission.FAKE_PACKAGE_SIGNATURE" />'
+anchor = '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
+if anchor not in text:
+    sys.exit("microg: permission anchor missing from AndroidManifest.xml")
+text = text.replace(anchor, anchor + "\n\n    " + permission, 1)
+
+queries = (
+    "    <!-- microG provides this app's Google accounts through its own provider. -->\n"
+    "    <queries>\n"
+    '      <package android:name="app.revanced.android.gms" />\n'
+    "    </queries>\n\n"
+)
+application = "      <application "
+if application not in text:
+    sys.exit("microg: application tag missing from AndroidManifest.xml")
+text = text.replace(application, queries + application, 1)
+
+metadata = (
+    "      <!-- microG reports these as this app's identity when requesting tokens. -->\n"
+    '      <meta-data android:name="app.revanced.android.gms.SPOOFED_PACKAGE_NAME"\n'
+    '          android:value="com.android.chrome" />\n'
+    '      <meta-data android:name="app.revanced.android.gms.SPOOFED_PACKAGE_SIGNATURE"\n'
+    '          android:value="38918a453d07199354f8b19af05ec6562ced5788" />\n\n'
+)
+block = "      {% block extra_application_definitions_for_test %}"
+if block not in text:
+    sys.exit("microg: application block anchor missing from AndroidManifest.xml")
+text = text.replace(block, metadata + block, 1)
+path.write_text(text)
+print("microg: AndroidManifest.xml updated")
+PY
+grep -q 'app.revanced.android.gms.SPOOFED_PACKAGE_NAME' chrome/android/java/AndroidManifest.xml || { echo "microg: manifest update failed"; exit 1; }
+fi
+
 export PATCHED=1
