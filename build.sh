@@ -153,9 +153,15 @@ build_and_sign() {
 install_deps
 
 if [ "$RESUME" = "1" ]; then
-    # The restored tree is already fetched, patched and configured.
+    # The restored tree is already fetched, patched and configured, but the packages
+    # install-build-deps pulls in belong to the runner, not to the tree.
     cd $SCRIPT_DIR/chromium/src || exit 1
-    gn gen out/Default || exit 1
+    ./build/install-build-deps.sh --no-prompt || exit 1
+    # Only regenerate if the previous stage did not get as far as writing it: the gn
+    # wrapper needs the gclient checkout description, which the tree does not carry.
+    if [ ! -f out/Default/build.ninja ]; then
+        gn gen out/Default || exit 1
+    fi
     build_and_sign
 else
     prepare_tree
