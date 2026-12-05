@@ -61,7 +61,12 @@ export_tree() {
     mkdir -p "$PARTS"
 
     echo "::group::packing build tree"
-    ( cd "$WORK" && tar -cf - --exclude='chromium/src/.git' chromium/src depot_tools ) \
+    # The gclient description and its cache travel with the tree: gn and the tool
+    # bootstrappers resolve the checkout through them.
+    ( cd "$WORK" && tar -cf - --exclude='chromium/src/.git' \
+          $(for d in chromium/src depot_tools chromium/.gclient chromium/.gclient_entries .cipd; do
+                [ -e "$d" ] && printf '%s ' "$d"
+            done) ) \
         | zstd -T0 -3 -o "$PARTS/tree.tar.zst"
     size=$(stat -c%s "$PARTS/tree.tar.zst")
     # Four pieces of equal size, so the upload steps have fixed artifact names and each
