@@ -116,6 +116,11 @@ jobs:
           git fetch --tags
           git checkout $(git tag | sort -V | tail -n1)
 
+      - name: Prepare work mount
+        run: |
+          sudo mkdir -p /mnt/relay /mnt/parts /mnt/ccache
+          sudo chown -R "$(id -u):$(id -g)" /mnt
+
       - name: Restore build tree
         uses: actions/download-artifact@v4
         with:

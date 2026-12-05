@@ -86,7 +86,9 @@ restore_tree() {
     cat "$PARTS"/tree-part-* > "$tarball"
     zstd -t "$tarball" >/dev/null || { echo "FATAL: downloaded build tree is corrupt" >&2; exit 1; }
     tar -xf "$tarball" -C "$WORK"
-    rm -f "$tarball"
+    # The pieces cost 17 GB; ninja needs that space more than they do, and the next
+    # export packs a fresh tree anyway.
+    rm -f "$tarball" "$PARTS"/tree-part-*
     du -sh "$WORK/chromium/src" || true
     echo "::endgroup::"
 }
