@@ -8,6 +8,10 @@ name: Build (GitHub-hosted relay)
 #
 # Typical cost: ~20 minutes of preparation plus three to five stages of up to six hours.
 # For a build on hardware you control, use build.yml with the self-hosted runner instead.
+#
+# GitHub only registers a manual trigger for workflow files on the default branch, so this
+# file lives on main while the code it builds comes from BRANCH: workflow_dispatch then runs
+# this file from the dispatched ref, and every checkout below pulls BRANCH.
 
 on:
   workflow_dispatch:
@@ -26,6 +30,7 @@ permissions:
   contents: write
 
 env:
+  BRANCH: microg
   DEBIAN_FRONTEND: noninteractive
   RELAY: '1'
   NINJA_TIMEOUT: '12600s'
@@ -38,6 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.BRANCH }}
           submodules: true
 
       - name: Pin vanadium to its latest tag
@@ -97,6 +103,7 @@ jobs:
     steps: &stage
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.BRANCH }}
           submodules: true
 
       - name: Pin vanadium to its latest tag
